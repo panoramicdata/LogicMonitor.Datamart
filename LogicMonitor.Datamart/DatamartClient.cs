@@ -1135,56 +1135,12 @@ public class DatamartClient : LogicMonitorClient
 	/// <summary>
 	/// Retrieves cached alerts from the datamart with filtering and pagination support.
 	/// </summary>
-	public async Task<List<Alert>> GetCachedAlertsAsync(
-		long startSeconds,
-		long endSeconds,
-		bool includeInactive,
-		int? skip,
-		int? take,
-		string? id,
-		AckFilter ackFilter,
-		ICollection<string>? monitorObjectGroups,
-		string? monitorObjectName,
-		int? monitorObjectId,
-		ICollection<AlertType>? alertTypes,
-		string? resourceTemplateDisplayName,
-		int? resourceTemplateId,
-		string? instanceName,
-		string? dataPointName,
-		ICollection<AlertLevel>? alertLevels,
-		string? orderBy,
-		OrderDirection? orderDirection,
-		SdtFilter sdtFilter,
-		string? problemSignature,
-		bool isPercentageAvailability = false
-		)
+	/// <param name="query">The filters, ordering and paging to apply.</param>
+	/// <returns>The matching cached alerts.</returns>
+	public async Task<List<Alert>> GetCachedAlertsAsync(CachedAlertQuery query)
 	{
+		ArgumentNullException.ThrowIfNull(query);
 		using var context = GetContext();
-		var query = new CachedAlertQuery
-		{
-			StartSeconds = startSeconds,
-			EndSeconds = endSeconds,
-			IncludeInactive = includeInactive,
-			Skip = skip,
-			Take = take,
-			Id = id,
-			AckFilter = ackFilter,
-			MonitorObjectGroups = monitorObjectGroups,
-			MonitorObjectName = monitorObjectName,
-			MonitorObjectId = monitorObjectId,
-			AlertTypes = alertTypes,
-			ResourceTemplateDisplayName = resourceTemplateDisplayName,
-			ResourceTemplateId = resourceTemplateId,
-			InstanceName = instanceName,
-			DataPointName = dataPointName,
-			AlertLevels = alertLevels,
-			OrderBy = orderBy,
-			OrderDirection = orderDirection,
-			SdtFilter = sdtFilter,
-			ProblemSignature = problemSignature,
-			IsPercentageAvailability = isPercentageAvailability,
-		};
-
 		return (await query.Apply(context.Alerts.AsQueryable()).ToListAsync().ConfigureAwait(false))
 			.ConvertAll(MapperInstance.Map<AlertStoreItem, Alert>);
 	}

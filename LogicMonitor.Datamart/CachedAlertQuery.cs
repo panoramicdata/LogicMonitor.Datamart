@@ -7,48 +7,111 @@ namespace LogicMonitor.Datamart;
 /// <summary>
 /// The filters, ordering and paging applied to the cached alert store.
 /// </summary>
-internal sealed class CachedAlertQuery
+public sealed class CachedAlertQuery
 {
+	/// <summary>
+	/// The start of the period, in seconds since the Unix epoch.
+	/// </summary>
 	public required long StartSeconds { get; init; }
 
+	/// <summary>
+	/// The end of the period, in seconds since the Unix epoch.
+	/// </summary>
 	public required long EndSeconds { get; init; }
 
+	/// <summary>
+	/// Whether alerts that have cleared are included.
+	/// </summary>
 	public required bool IncludeInactive { get; init; }
 
+	/// <summary>
+	/// The number of alerts to skip, for paging.
+	/// </summary>
 	public required int? Skip { get; init; }
 
+	/// <summary>
+	/// The maximum number of alerts to return, for paging.
+	/// </summary>
 	public required int? Take { get; init; }
 
+	/// <summary>
+	/// Restricts the result to the alert with this LogicMonitor identifier.
+	/// </summary>
 	public required string? Id { get; init; }
 
+	/// <summary>
+	/// The acknowledgement filter.
+	/// </summary>
 	public required AckFilter AckFilter { get; init; }
 
+	/// <summary>
+	/// Restricts the result to monitored objects in these groups.
+	/// </summary>
 	public required ICollection<string>? MonitorObjectGroups { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this monitored object name.
+	/// </summary>
 	public required string? MonitorObjectName { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this monitored object identifier.
+	/// </summary>
 	public required int? MonitorObjectId { get; init; }
 
+	/// <summary>
+	/// Restricts the result to these alert types.
+	/// </summary>
 	public required ICollection<AlertType>? AlertTypes { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this resource template display name.
+	/// </summary>
 	public required string? ResourceTemplateDisplayName { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this resource template identifier.
+	/// </summary>
 	public required int? ResourceTemplateId { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this instance name.
+	/// </summary>
 	public required string? InstanceName { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this data point name.
+	/// </summary>
 	public required string? DataPointName { get; init; }
 
+	/// <summary>
+	/// Restricts the result to these alert levels.
+	/// </summary>
 	public required ICollection<AlertLevel>? AlertLevels { get; init; }
 
+	/// <summary>
+	/// The property to order by.
+	/// </summary>
 	public required string? OrderBy { get; init; }
 
+	/// <summary>
+	/// The direction to order in.
+	/// </summary>
 	public required OrderDirection? OrderDirection { get; init; }
 
+	/// <summary>
+	/// The scheduled down time filter.
+	/// </summary>
 	public required SdtFilter SdtFilter { get; init; }
 
+	/// <summary>
+	/// Restricts the result to this problem signature.
+	/// </summary>
 	public required string? ProblemSignature { get; init; }
 
+	/// <summary>
+	/// Whether the query is for percentage availability calculations.
+	/// </summary>
 	public required bool IsPercentageAvailability { get; init; }
 
 	internal IQueryable<AlertStoreItem> Apply(IQueryable<AlertStoreItem> queryable)
@@ -141,7 +204,10 @@ internal sealed class CachedAlertQuery
 
 	private sealed class LikeParameter
 	{
-		public required string Pattern { get; init; }
+		/// <summary>
+	/// undefined
+	/// </summary>
+	public required string Pattern { get; init; }
 	}
 
 	// An empty collection means the same as no collection: no device group filter.

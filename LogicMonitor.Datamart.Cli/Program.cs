@@ -33,27 +33,7 @@ public static class Program
 				Console.Error.WriteLine(msg);
 			});
 
-			var builder = WebApplication.CreateBuilder(args);
-
-			AddConfiguration(builder, args);
-
-			builder.Services
-				.Configure<Configuration>(builder.Configuration.GetSection("Configuration"));
-
-			_ = builder
-				.Host
-				.UseSerilog((hostingContext, _, configuration) => configuration
-					.ReadFrom
-					.Configuration(hostingContext.Configuration)
-				);
-
-			AddHealthChecks(builder.Services);
-
-			builder.Services
-				.AddSingleton<Application>()
-				.AddSingleton<IHostLifetime, Application>();
-
-			var app = builder.Build();
+			var app = BuildApplication(args);
 			_ = app.MapHealthChecks("/health", new HealthCheckOptions
 			{
 				ResponseWriter = ResponseWriters.JsonResponseWriter
@@ -75,19 +55,49 @@ public static class Program
 		}
 		catch (Exception ex)
 		{
-			await Console
-				.Error
-				.WriteLineAsync(ex.ToString())
-				.ConfigureAwait(false);
-			var dumpFilePath = Path.Combine(Path.GetTempPath(), $"{ThisAssembly.AssemblyName}-Error-{Guid.NewGuid()}.txt");
-			await File.WriteAllTextAsync(dumpFilePath, ex.ToString(), default)
-				.ConfigureAwait(false);
-			await Console
-				.Error
-				.WriteLineAsync($"Error written to {dumpFilePath}")
-				.ConfigureAwait(false);
+			await ReportUnexpectedExceptionAsync(ex).ConfigureAwait(false);
 			return (int)ExitCode.UnexpectedException;
 		}
+	}
+
+	private static WebApplication BuildApplication(string[] args)
+	{
+		var builder = WebApplication.CreateBuilder(args);
+
+		AddConfiguration(builder, args);
+
+		builder.Services
+			.Configure<Configuration>(builder.Configuration.GetSection("Configuration"));
+
+		_ = builder
+			.Host
+			.UseSerilog((hostingContext, _, configuration) => configuration
+				.ReadFrom
+				.Configuration(hostingContext.Configuration)
+			);
+
+		AddHealthChecks(builder.Services);
+
+		builder.Services
+			.AddSingleton<Application>()
+			.AddSingleton<IHostLifetime, Application>();
+
+		return builder.Build();
+	}
+
+	private static async Task ReportUnexpectedExceptionAsync(Exception ex)
+	{
+		await Console
+			.Error
+			.WriteLineAsync(ex.ToString())
+			.ConfigureAwait(false);
+		var dumpFilePath = Path.Combine(Path.GetTempPath(), $"{ThisAssembly.AssemblyName}-Error-{Guid.NewGuid()}.txt");
+		await File.WriteAllTextAsync(dumpFilePath, ex.ToString(), default)
+			.ConfigureAwait(false);
+		await Console
+			.Error
+			.WriteLineAsync($"Error written to {dumpFilePath}")
+			.ConfigureAwait(false);
 	}
 
 	private static void AddConfiguration(WebApplicationBuilder builder, string[] args)

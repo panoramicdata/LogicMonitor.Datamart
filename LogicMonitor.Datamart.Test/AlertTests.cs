@@ -48,29 +48,30 @@ public class AlertTests(ITestOutputHelper iTestOutputHelper) : TestWithOutput(iT
 	{
 		var startDateTimeUtc = DateTimeOffset.UtcNow.AddDays(-10);
 		var endDateTimeUtc = DateTimeOffset.UtcNow.AddDays(-5);
-		var result = await DatamartClient.GetCachedAlertsAsync(
-			startDateTimeUtc.ToUnixTimeSeconds(),
-			endDateTimeUtc.ToUnixTimeSeconds(),
-			true,
-			null,
-			null,
-			null,
-			new AckFilter(),
-			["PDL"],
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			Api.Filters.OrderDirection.Asc,
-			new SdtFilter(),
-			null,
-			true
-			).ConfigureAwait(true);
+		var result = await DatamartClient.GetCachedAlertsAsync(new CachedAlertQuery
+		{
+			StartSeconds = startDateTimeUtc.ToUnixTimeSeconds(),
+			EndSeconds = endDateTimeUtc.ToUnixTimeSeconds(),
+			IncludeInactive = true,
+			Skip = null,
+			Take = null,
+			Id = null,
+			AckFilter = new AckFilter(),
+			MonitorObjectGroups = ["PDL"],
+			MonitorObjectName = null,
+			MonitorObjectId = null,
+			AlertTypes = null,
+			ResourceTemplateDisplayName = null,
+			ResourceTemplateId = null,
+			InstanceName = null,
+			DataPointName = null,
+			AlertLevels = null,
+			OrderBy = null,
+			OrderDirection = Api.Filters.OrderDirection.Asc,
+			SdtFilter = new SdtFilter(),
+			ProblemSignature = null,
+			IsPercentageAvailability = true,
+		}).ConfigureAwait(true);
 		result.Should().NotBeNull();
 	}
 
@@ -90,29 +91,30 @@ public class AlertTests(ITestOutputHelper iTestOutputHelper) : TestWithOutput(iT
 	{
 		var startDateTimeUtc = DateTimeOffset.UtcNow.AddDays(-10);
 		var endDateTimeUtc = DateTimeOffset.UtcNow.AddDays(-5);
-		var result = await DatamartClient.GetCachedAlertsAsync(
-			startDateTimeUtc.ToUnixTimeSeconds(),
-			endDateTimeUtc.ToUnixTimeSeconds(),
-			true,
-			null,
-			null,
-			null,
-			new AckFilter(),
-			useEmptyCollectionRatherThanNull ? [] : null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			Api.Filters.OrderDirection.Asc,
-			new SdtFilter(),
-			null,
-			true
-			).ConfigureAwait(true);
+		var result = await DatamartClient.GetCachedAlertsAsync(new CachedAlertQuery
+		{
+			StartSeconds = startDateTimeUtc.ToUnixTimeSeconds(),
+			EndSeconds = endDateTimeUtc.ToUnixTimeSeconds(),
+			IncludeInactive = true,
+			Skip = null,
+			Take = null,
+			Id = null,
+			AckFilter = new AckFilter(),
+			MonitorObjectGroups = useEmptyCollectionRatherThanNull ? [] : null,
+			MonitorObjectName = null,
+			MonitorObjectId = null,
+			AlertTypes = null,
+			ResourceTemplateDisplayName = null,
+			ResourceTemplateId = null,
+			InstanceName = null,
+			DataPointName = null,
+			AlertLevels = null,
+			OrderBy = null,
+			OrderDirection = Api.Filters.OrderDirection.Asc,
+			SdtFilter = new SdtFilter(),
+			ProblemSignature = null,
+			IsPercentageAvailability = true,
+		}).ConfigureAwait(true);
 		result.Should().NotBeNull();
 	}
 }

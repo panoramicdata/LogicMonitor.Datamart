@@ -84,10 +84,30 @@ public class CachedAlertsCharacterizationTests
 		q ??= new AlertQuery();
 		var client = await CreateSeededClientAsync();
 
-		var alerts = await client.GetCachedAlertsAsync(
-			PeriodStart, PeriodEnd, q.IncludeInactive, q.Skip, q.Take, q.Id, q.AckFilter, q.Groups, q.MonitorObjectName, q.MonitorObjectId,
-			q.AlertTypes, q.TemplateName, q.TemplateId, q.InstanceName, q.DataPointName, q.AlertLevels, q.OrderBy, q.OrderDirection,
-			q.SdtFilter, q.ProblemSignature);
+		var alerts = await client.GetCachedAlertsAsync(new CachedAlertQuery
+		{
+			StartSeconds = PeriodStart,
+			EndSeconds = PeriodEnd,
+			IncludeInactive = q.IncludeInactive,
+			Skip = q.Skip,
+			Take = q.Take,
+			Id = q.Id,
+			AckFilter = q.AckFilter,
+			MonitorObjectGroups = q.Groups,
+			MonitorObjectName = q.MonitorObjectName,
+			MonitorObjectId = q.MonitorObjectId,
+			AlertTypes = q.AlertTypes,
+			ResourceTemplateDisplayName = q.TemplateName,
+			ResourceTemplateId = q.TemplateId,
+			InstanceName = q.InstanceName,
+			DataPointName = q.DataPointName,
+			AlertLevels = q.AlertLevels,
+			OrderBy = q.OrderBy,
+			OrderDirection = q.OrderDirection,
+			SdtFilter = q.SdtFilter,
+			ProblemSignature = q.ProblemSignature,
+			IsPercentageAvailability = false,
+		});
 
 		return [.. alerts.Select(a => "a" + a.MonitorObjectName[3..])];
 	}
@@ -195,9 +215,30 @@ public class CachedAlertsCharacterizationTests
 	{
 		var client = await CreateSeededClientAsync();
 
-		var alerts = await client.GetCachedAlertsAsync(
-			PeriodStart, PeriodEnd, true, null, null, null, AckFilter.All, null, null, null, null, null, null, null, null, null, null, null,
-			SdtFilter.All, null, true);
+		var alerts = await client.GetCachedAlertsAsync(new CachedAlertQuery
+		{
+			StartSeconds = PeriodStart,
+			EndSeconds = PeriodEnd,
+			IncludeInactive = true,
+			Skip = null,
+			Take = null,
+			Id = null,
+			AckFilter = AckFilter.All,
+			MonitorObjectGroups = null,
+			MonitorObjectName = null,
+			MonitorObjectId = null,
+			AlertTypes = null,
+			ResourceTemplateDisplayName = null,
+			ResourceTemplateId = null,
+			InstanceName = null,
+			DataPointName = null,
+			AlertLevels = null,
+			OrderBy = null,
+			OrderDirection = null,
+			SdtFilter = SdtFilter.All,
+			ProblemSignature = null,
+			IsPercentageAvailability = true,
+		});
 
 		alerts.Should().HaveCount(3);
 		alerts.Select(a => a.InstanceName).Should().BeEquivalentTo("C:", "D:", string.Empty);
