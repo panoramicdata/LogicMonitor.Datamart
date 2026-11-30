@@ -237,11 +237,32 @@ public class DataSourceContinuityTests
 	{
 		public List<string> Warnings { get; } = [];
 
-		public Task SetStageNameAsync(string stageName, CancellationToken cancellationToken) => Task.CompletedTask;
+		public List<string> StageNames { get; } = [];
 
-		public Task SetItemCountAsync(int itemCount, CancellationToken cancellationToken) => Task.CompletedTask;
+		public List<int> ItemCounts { get; } = [];
 
-		public Task SetItemIndexAsync(int itemIndex, CancellationToken cancellationToken) => Task.CompletedTask;
+		public List<int> ItemIndexes { get; } = [];
+
+		public Task SetStageNameAsync(string stageName, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			StageNames.Add(stageName);
+			return Task.CompletedTask;
+		}
+
+		public Task SetItemCountAsync(int itemCount, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			ItemCounts.Add(itemCount);
+			return Task.CompletedTask;
+		}
+
+		public Task SetItemIndexAsync(int itemIndex, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			ItemIndexes.Add(itemIndex);
+			return Task.CompletedTask;
+		}
 
 		public Task ReportWarningAsync(string message, CancellationToken cancellationToken)
 		{

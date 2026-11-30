@@ -78,273 +78,114 @@ internal class DimensionSync : LoopInterval
 
 	private async Task SyncThirdLevelDimensionsAsync(CancellationToken cancellationToken)
 	{
-		// ResourceDataSourceInstances
 		if (_types?.Contains(nameof(ResourceDataSourceInstance)) ?? true)
 		{
-			var stopwatch = new Stopwatch();
-			var dataSourceIndex = 0;
-			foreach (var dataSourceSpecification in _configuration.DataSources)
-			{
-				try
-				{
-					dataSourceIndex++;
-					var dataSourceCount = _configuration.DataSources.Count;
-					Logger.LogInformation(
-						$"Syncing {nameof(ResourceDataSourceInstance)}s for DataSource {{DataSource}} ({{DataSourceIndex}}/{{DataSourceCount}})...",
-						dataSourceSpecification.Name,
-						dataSourceIndex,
-						dataSourceCount);
-
-					await _notificationReceiver
-						.SetStageNameAsync($"DataSource {dataSourceSpecification.Name} ({dataSourceIndex}/{dataSourceCount})", cancellationToken)
-						.ConfigureAwait(false);
-
-					stopwatch.Restart();
-
-					await _datamartClient
-						.SyncDeviceLogicModuleSourcesAndInstancesAsync(
-							dataSourceSpecification,
-							dataSourceIndex,
-							dataSourceCount,
-							_notificationReceiver,
-							Logger,
-							cancellationToken
-						)
-						.ConfigureAwait(false);
-
-					Logger.LogInformation(
-						$"Syncing {nameof(ResourceDataSourceInstance)}s for DataSource '{{DataSource}}' complete after {{TimeSeconds}}s.",
-						dataSourceSpecification.Name,
-						stopwatch.Elapsed.TotalSeconds);
-				}
-				catch (Exception ex)
-				{
-					Logger.LogError(
-						ex,
-						$"Unable to sync {nameof(ResourceDataSourceInstance)}s for DataSource '{{DataSource}}': {{Message}}",
-						dataSourceSpecification.Name,
-						ex.Message);
-					if (_configuration.DimensionSyncHaltOnError)
-					{
-						throw;
-					}
-				}
-			}
+			// ResourceDataSourceInstances
+			await SyncLogicModulesAsync("DataSource", _configuration.DataSources, cancellationToken).ConfigureAwait(false);
 
 			// ResourceConfigSources
-			var configSourceIndex = 0;
-			var configSourceCount = _configuration.ConfigSources.Count;
-			foreach (var configSourceSpecification in _configuration.ConfigSources)
-			{
-				try
-				{
-					configSourceIndex++;
-					Logger.LogInformation(
-						$"Syncing {nameof(ResourceDataSourceInstance)}s for ConfigSource {{ConfigSource}} ({{ConfigSourceIndex}}/{{ConfigSourceCount}})...",
-						configSourceSpecification.Name,
-						configSourceIndex,
-						configSourceCount);
-					await _notificationReceiver
-						.SetStageNameAsync($"ConfigSource {configSourceSpecification.Name} ({configSourceIndex}/{configSourceCount})", cancellationToken)
-						.ConfigureAwait(false);
+			await SyncLogicModulesAsync("ConfigSource", _configuration.ConfigSources, cancellationToken).ConfigureAwait(false);
+		}
+	}
 
-					stopwatch.Restart();
-					await _datamartClient
-						.SyncDeviceLogicModuleSourcesAndInstancesAsync(
-							configSourceSpecification,
-							configSourceIndex,
-							configSourceCount,
-							_notificationReceiver,
-							Logger,
-							cancellationToken
-						)
-						.ConfigureAwait(false);
-					Logger.LogInformation(
-						$"Syncing {nameof(ResourceDataSourceInstance)}s for ConfigSource '{{ConfigSource}}' complete after {{TimeSeconds}}s.",
-						configSourceSpecification.Name,
-						stopwatch.Elapsed.TotalSeconds);
-				}
-				catch (Exception ex)
+	private async Task SyncLogicModulesAsync<TItem>(
+		string logicModuleKind,
+		List<TItem> specifications,
+		CancellationToken cancellationToken)
+		where TItem : LogicModuleConfigurationItem
+	{
+		var stopwatch = new Stopwatch();
+		var index = 0;
+		var count = specifications.Count;
+		foreach (var specification in specifications)
+		{
+			index++;
+			try
+			{
+				await SyncLogicModuleAsync(logicModuleKind, specification, index, count, stopwatch, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception ex)
+			{
+				Logger.LogError(
+					ex,
+					"Unable to sync ResourceDataSourceInstances for {LogicModuleKind} '{LogicModule}': {Message}",
+					logicModuleKind,
+					specification.Name,
+					ex.Message);
+				if (_configuration.DimensionSyncHaltOnError)
 				{
-					Logger.LogError(
-						ex,
-						$"Unable to sync {nameof(ResourceDataSourceInstance)}s for ConfigSource '{{ConfigSource}}': {{Message}}",
-						configSourceSpecification.Name,
-						ex.Message);
-					if (_configuration.DimensionSyncHaltOnError)
-					{
-						throw;
-					}
+					throw;
 				}
 			}
 		}
+	}
+
+	private async Task SyncLogicModuleAsync(
+		string logicModuleKind,
+		LogicModuleConfigurationItem specification,
+		int index,
+		int count,
+		Stopwatch stopwatch,
+		CancellationToken cancellationToken)
+	{
+		Logger.LogInformation(
+			"Syncing ResourceDataSourceInstances for {LogicModuleKind} {LogicModule} ({Index}/{Count})...",
+			logicModuleKind,
+			specification.Name,
+			index,
+			count);
+
+		await _notificationReceiver
+			.SetStageNameAsync($"{logicModuleKind} {specification.Name} ({index}/{count})", cancellationToken)
+			.ConfigureAwait(false);
+
+		stopwatch.Restart();
+
+		await _datamartClient
+			.SyncDeviceLogicModuleSourcesAndInstancesAsync(
+				specification,
+				index,
+				count,
+				_notificationReceiver,
+				Logger,
+				cancellationToken
+			)
+			.ConfigureAwait(false);
+
+		Logger.LogInformation(
+			"Syncing ResourceDataSourceInstances for {LogicModuleKind} '{LogicModule}' complete after {TimeSeconds}s.",
+			logicModuleKind,
+			specification.Name,
+			stopwatch.Elapsed.TotalSeconds);
 	}
 
 	private async Task SyncSecondLevelDimensionsAsync(
 		bool haltOnError,
 		CancellationToken cancellationToken)
 	{
-		if (_types?.Contains(nameof(Resource)) ?? true)
-		{
-			await _datamartClient
-			.AddOrUpdate<Resource, ResourceStoreItem>(
-				context => context.Devices,
-				haltOnError,
-				Logger,
-				_notificationReceiver,
-				cancellationToken)
-			.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(Website)) ?? true)
-		{
-			await _datamartClient
-			.AddOrUpdate<Website, WebsiteStoreItem>(
-				context => context.Websites,
-				haltOnError,
-				Logger,
-				_notificationReceiver,
-				cancellationToken)
-			.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(Collector)) ?? true)
-		{
-			await _datamartClient
-			.AddOrUpdate<Collector, CollectorStoreItem>(
-				context => context.Collectors,
-				haltOnError,
-				Logger,
-				_notificationReceiver,
-				cancellationToken)
-			.ConfigureAwait(false);
-		}
+		await AddOrUpdateIfSelectedAsync<Resource, ResourceStoreItem>(context => context.Devices, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<Website, WebsiteStoreItem>(context => context.Websites, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<Collector, CollectorStoreItem>(context => context.Collectors, haltOnError, cancellationToken).ConfigureAwait(false);
 	}
 
 	private async Task SyncTopLevelDimensionsAsync(
 		bool haltOnError,
 		CancellationToken cancellationToken)
 	{
-		if (_types?.Contains(nameof(CollectorGroup)) ?? true)
-		{
-			await _datamartClient
-			.AddOrUpdate<CollectorGroup, CollectorGroupStoreItem>(
-				context => context.CollectorGroups,
-				haltOnError,
-				Logger,
-				_notificationReceiver,
-				cancellationToken)
-			.ConfigureAwait(false);
-		}
+		await AddOrUpdateIfSelectedAsync<CollectorGroup, CollectorGroupStoreItem>(context => context.CollectorGroups, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<EscalationChain, EscalationChainStoreItem>(context => context.EscalationChains, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<AlertRule, AlertRuleStoreItem>(context => context.AlertRules, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<DataSource, DataSourceStoreItem>(context => context.DataSources, haltOnError, cancellationToken).ConfigureAwait(false);
 
-		if (_types?.Contains(nameof(EscalationChain)) ?? true)
+		if (await AddOrUpdateIfSelectedAsync<ConfigSource, ConfigSourceStoreItem>(context => context.ConfigSources, haltOnError, cancellationToken).ConfigureAwait(false))
 		{
-			await _datamartClient
-				.AddOrUpdate<EscalationChain, EscalationChainStoreItem>(
-					context => context.EscalationChains,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken
-				)
-				.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(AlertRule)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<AlertRule, AlertRuleStoreItem>(
-					context => context.AlertRules,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(DataSource)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<DataSource, DataSourceStoreItem>(
-					context => context.DataSources,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(ConfigSource)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<ConfigSource, ConfigSourceStoreItem>(
-					context => context.ConfigSources,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
 			Logger.LogInformation($"Syncing {nameof(ConfigSource)}s complete.");
 		}
 
-		if (_types?.Contains(nameof(EventSource)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<EventSource, EventSourceStoreItem>(
-					context => context.EventSources,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(Integration)) ?? true)
-		{
-			// It's possible that new Integrations are not supported.
-			// For now, we'll just log an error and continue.
-			try
-			{
-				await _datamartClient
-					.AddOrUpdate<Integration, IntegrationStoreItem>(
-						context => context.Integrations,
-						haltOnError,
-						Logger,
-						_notificationReceiver,
-						cancellationToken)
-					.ConfigureAwait(false);
-			}
-			catch (Exception ex)
-			{
-				Logger.LogError(ex, "Unable to sync Integrations {Message}.", ex.Message);
-			}
-		}
-
-		if (_types?.Contains(nameof(ResourceGroup)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<ResourceGroup, ResourceGroupStoreItem>(
-					context => context.DeviceGroups,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
-		}
-
-		if (_types?.Contains(nameof(WebsiteGroup)) ?? true)
-		{
-			await _datamartClient
-				.AddOrUpdate<WebsiteGroup, WebsiteGroupStoreItem>(
-					context => context.WebsiteGroups,
-					haltOnError,
-					Logger,
-					_notificationReceiver,
-					cancellationToken)
-				.ConfigureAwait(false);
-			Logger.LogInformation($"Syncing {nameof(ConfigSource)}s complete.");
-		}
-
+		await AddOrUpdateIntegrationsAsync(haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<EventSource, EventSourceStoreItem>(context => context.EventSources, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<ResourceGroup, ResourceGroupStoreItem>(context => context.DeviceGroups, haltOnError, cancellationToken).ConfigureAwait(false);
+		await AddOrUpdateIfSelectedAsync<WebsiteGroup, WebsiteGroupStoreItem>(context => context.WebsiteGroups, haltOnError, cancellationToken).ConfigureAwait(false);
 
 		if (_types?.Contains(nameof(ExchangeLogicModule)) ?? true)
 		{
@@ -357,5 +198,42 @@ internal class DimensionSync : LoopInterval
 					cancellationToken)
 				.ConfigureAwait(false);
 		}
+	}
+
+	private async Task AddOrUpdateIntegrationsAsync(bool haltOnError, CancellationToken cancellationToken)
+	{
+		// It's possible that new Integrations are not supported.
+		// For now, we'll just log an error and continue.
+		try
+		{
+			await AddOrUpdateIfSelectedAsync<Integration, IntegrationStoreItem>(context => context.Integrations, haltOnError, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			Logger.LogError(ex, "Unable to sync Integrations {Message}.", ex.Message);
+		}
+	}
+
+	private async Task<bool> AddOrUpdateIfSelectedAsync<TApi, TStore>(
+		Func<Context, DbSet<TStore>> action,
+		bool haltOnError,
+		CancellationToken cancellationToken)
+		where TApi : IdentifiedItem, IHasEndpoint, new()
+		where TStore : IdentifiedStoreItem
+	{
+		if (!(_types?.Contains(typeof(TApi).Name) ?? true))
+		{
+			return false;
+		}
+
+		await _datamartClient
+			.AddOrUpdate<TApi, TStore>(
+				action,
+				haltOnError,
+				Logger,
+				_notificationReceiver,
+				cancellationToken)
+			.ConfigureAwait(false);
+		return true;
 	}
 }
