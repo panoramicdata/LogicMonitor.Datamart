@@ -7,6 +7,8 @@ internal class LogSync(
 	DateTimeOffset startDateTimeUtc,
 	ILoggerFactory loggerFactory) : LoopInterval(nameof(LogSync), loggerFactory)
 {
+	private const int PageSize = 300;
+
 	public override async Task ExecuteAsync(CancellationToken cancellationToken)
 	{
 		Logger.LogInformation("Loading LogItems...");
@@ -50,26 +52,26 @@ internal class LogSync(
 			?? 0;
 	}
 
-	private async Task<(int StoredCount, long NextTimeCursor)> StoreNextPageAsync(long timeCursor, CancellationToken cancellationToken)
-	{
-		const int pageSize = 300;
-
-		using var context = new Context(datamartClient.DbContextOptions);
-		var filter = new Filter<LogItem>
+	private static Filter<LogItem> BuildPageFilter(long timeCursor)
+		=> new()
 		{
 			FilterItems =
-						[
-							new Ge<LogItem>(nameof(LogItem.HappenedOnTimeStampUtc), timeCursor),
-						],
+			[
+				new Ge<LogItem>(nameof(LogItem.HappenedOnTimeStampUtc), timeCursor),
+			],
 			Order = new Order<LogItem>
 			{
 				Property = nameof(LogItem.HappenedOnTimeStampUtc),
 				Direction = OrderDirection.Asc
 			},
-			Take = pageSize
+			Take = PageSize
 		};
+
+	private async Task<(int StoredCount, long NextTimeCursor)> StoreNextPageAsync(long timeCursor, CancellationToken cancellationToken)
+	{
+		using var context = new Context(datamartClient.DbContextOptions);
 		var apiEntriesThisTime = await datamartClient
-			.GetAllAsync(filter, cancellationToken)
+			.GetAllAsync(BuildPageFilter(timeCursor), cancellationToken)
 			.ConfigureAwait(false);
 
 		if (apiEntriesThisTime.Count == 0)
