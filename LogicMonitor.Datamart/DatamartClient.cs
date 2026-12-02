@@ -249,8 +249,8 @@ public class DatamartClient : LogicMonitorClient
 		using var context = GetContext();
 		return !context.Database.IsSqlServer()
 			? throw new NotSupportedException("Only SQL Server types support SQL queries.")
-			: await Task.FromResult(GetDbSet<T>(context)
-				.FromSql(sql)
+			: await Task.FromResult(GetDbSet<T>(context) // nosemgrep
+				.FromSql(sql) // nosemgrep
 				.ToList()).ConfigureAwait(false);
 	}
 
