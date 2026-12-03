@@ -17,7 +17,7 @@
     <PackageVersion Include="Nerdbank.GitVersioning" Version="3.10.94" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageVersion Include="PanoramicData.Mapper" Version="10.0.88" />
-    <PackageVersion Include="PanoramicData.NCalcExtensions" Version="6.1.73" />
+    <PackageVersion Include="PanoramicData.NCalcExtensions" Version="6.1.84" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
     <!-- LogicMonitor.Datamart.Cli -->
     <PackageVersion Include="AspNetCore.HealthChecks.Network" Version="9.0.0" />
