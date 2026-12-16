@@ -8,6 +8,7 @@
     <PackageVersion Include="EFCore.BulkExtensions.PostgreSql" Version="11.0.0" />
     <PackageVersion Include="EFCore.BulkExtensions.SqlServer" Version="11.0.0" />
     <PackageVersion Include="LogicMonitor.Api" Version="3.240.165" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />

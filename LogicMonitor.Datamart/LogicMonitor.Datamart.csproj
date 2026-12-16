@@ -44,6 +44,8 @@
     <PackageReference Include="EFCore.BulkExtensions.PostgreSql" />
     <PackageReference Include="EFCore.BulkExtensions.SqlServer" />
     <PackageReference Include="LogicMonitor.Api" />
+    <!-- GHSA-jhxf-6qff-p2jg: Microsoft.Data.SqlClient 8.0.0 brings in the vulnerable 10.0.15 -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
