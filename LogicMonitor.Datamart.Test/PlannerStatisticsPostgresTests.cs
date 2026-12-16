@@ -56,7 +56,7 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		}
 
 		(await ModifiedSinceAnalyzeAsync(connection, 3 * RowsPerMonth, cancellationToken)).Should().Be(3 * RowsPerMonth);
-		await ExecuteAsync(connection, "ANALYZE \"TimeSeriesDataAggregations\";", cancellationToken);
+		await AnalyzeAggregationsAsync(connection, cancellationToken);
 		await InsertAggregationsAsync(connection, NewestMonth, NewMonthRows, cancellationToken);
 
 		// Control: the state AU was in, with the new month loaded but not in the statistics.
@@ -92,7 +92,7 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		await using var connection = await OpenAsync(cancellationToken);
 
 		await InsertAggregationsAsync(connection, "2026-11-01", RowsPerMonth, cancellationToken);
-		await ExecuteAsync(connection, "ANALYZE \"TimeSeriesDataAggregations\";", cancellationToken);
+		await AnalyzeAggregationsAsync(connection, cancellationToken);
 		(await EstimatedRowsAsync(connection, cancellationToken)).Should().Be(RowsPerMonth);
 
 		var syncStart = await DatabaseNowAsync(connection, cancellationToken);
@@ -132,7 +132,7 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		using (await CreateMigratedClientAsync(ownerConfiguration, new RecordingLogger(), cancellationToken))
 		{
 			await using var connection = await OpenAsync(cancellationToken);
-			await ExecuteAsync(connection, "CREATE ROLE reporting LOGIN PASSWORD 'reporting'; GRANT USAGE ON SCHEMA public TO reporting;", cancellationToken);
+			await CreateReportingRoleAsync(connection, cancellationToken);
 		}
 
 		var readerConfiguration = CreateConfiguration(aggregationReset: false);
@@ -188,33 +188,46 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 	}
 
 	// session_replication_role skips the foreign key triggers, so aggregations need no device rows.
-	private static Task InsertAggregationsAsync(NpgsqlConnection connection, string month, int count, CancellationToken cancellationToken)
-		=> ExecuteAsync(
-			connection,
-			$"""
+	private static async Task InsertAggregationsAsync(NpgsqlConnection connection, string month, int count, CancellationToken cancellationToken)
+	{
+		await using var command = new NpgsqlCommand(
+			"""
 			SET session_replication_role = replica;
 			INSERT INTO "TimeSeriesDataAggregations"
 				("Id", "DeviceDataSourceInstanceDataPointId", "PeriodStart", "PeriodEnd", "Sum", "SumSquared", "DataCount", "NoDataCount")
-			SELECT gen_random_uuid(), gen_random_uuid(), TIMESTAMPTZ '{month}', TIMESTAMPTZ '{month}' + INTERVAL '1 month', 1, 1, 1, 0
-			FROM generate_series(1, {count});
+			SELECT gen_random_uuid(), gen_random_uuid(), @month, @month + INTERVAL '1 month', 1, 1, 1, 0
+			FROM generate_series(1, @count);
 			SET session_replication_role = origin;
 			""",
-			cancellationToken);
-
-	private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
-	{
-		await using var command = new NpgsqlCommand(sql, connection);
+			connection);
+		command.Parameters.AddWithValue("month", DateTime.SpecifyKind(DateTime.Parse(month, CultureInfo.InvariantCulture), DateTimeKind.Utc));
+		command.Parameters.AddWithValue("count", count);
 		await command.ExecuteNonQueryAsync(cancellationToken);
 	}
 
-	private static async Task<T> ScalarAsync<T>(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
+	private static async Task AnalyzeAggregationsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
 	{
-		await using var command = new NpgsqlCommand(sql, connection);
-		return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
+		await using var command = new NpgsqlCommand("ANALYZE \"TimeSeriesDataAggregations\";", connection);
+		await command.ExecuteNonQueryAsync(cancellationToken);
 	}
 
-	private static Task<DateTime> DatabaseNowAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
-		=> ScalarAsync<DateTime>(connection, "SELECT clock_timestamp();", cancellationToken);
+	private static async Task CreateReportingRoleAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+	{
+		await using var command = new NpgsqlCommand("CREATE ROLE reporting LOGIN PASSWORD 'reporting'; GRANT USAGE ON SCHEMA public TO reporting;", connection);
+		await command.ExecuteNonQueryAsync(cancellationToken);
+	}
+
+	private static async Task ClearStatisticsSnapshotAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+	{
+		await using var command = new NpgsqlCommand("SELECT pg_stat_clear_snapshot();", connection);
+		await command.ExecuteNonQueryAsync(cancellationToken);
+	}
+
+	private static async Task<DateTime> DatabaseNowAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+	{
+		await using var command = new NpgsqlCommand("SELECT clock_timestamp();", connection);
+		return (DateTime)(await command.ExecuteScalarAsync(cancellationToken))!;
+	}
 
 	// Activity counters reach shared memory up to about ten seconds after a backend goes idle, so poll for them.
 	private static async Task<T> PollStatisticAsync<T>(NpgsqlConnection connection, Func<Task<T>> read, Func<T, bool> isSettled, CancellationToken cancellationToken)
@@ -222,7 +235,7 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		var deadline = DateTime.UtcNow.AddSeconds(30);
 		while (true)
 		{
-			await ExecuteAsync(connection, "SELECT pg_stat_clear_snapshot();", cancellationToken);
+			await ClearStatisticsSnapshotAsync(connection, cancellationToken);
 			var value = await read();
 			if (isSettled(value) || DateTime.UtcNow > deadline)
 			{
@@ -248,19 +261,29 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 	private static Task<long> ModifiedSinceAnalyzeAsync(NpgsqlConnection connection, long expected, CancellationToken cancellationToken)
 		=> PollStatisticAsync(
 			connection,
-			() => ScalarAsync<long>(connection, "SELECT n_mod_since_analyze FROM pg_stat_user_tables WHERE relname = 'TimeSeriesDataAggregations';", cancellationToken),
+			async () =>
+			{
+				await using var command = new NpgsqlCommand("SELECT n_mod_since_analyze FROM pg_stat_user_tables WHERE relname = 'TimeSeriesDataAggregations';", connection);
+				return (long)(await command.ExecuteScalarAsync(cancellationToken))!;
+			},
 			value => value == expected,
 			cancellationToken);
 
 	private static async Task<long> EstimatedRowsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
-		=> (long)await ScalarAsync<float>(connection, "SELECT reltuples FROM pg_class WHERE relname = 'TimeSeriesDataAggregations';", cancellationToken);
+	{
+		await using var command = new NpgsqlCommand("SELECT reltuples FROM pg_class WHERE relname = 'TimeSeriesDataAggregations';", connection);
+		return (long)(float)(await command.ExecuteScalarAsync(cancellationToken))!;
+	}
 
-	private static Task<bool> PeriodStartStatisticsIncludeAsync(NpgsqlConnection connection, string month, CancellationToken cancellationToken)
-		=> ScalarAsync<bool>(
-			connection,
-			$"""
-			SELECT COALESCE(bool_or(most_common_vals::text LIKE '%{month}%' OR histogram_bounds::text LIKE '%{month}%'), false)
+	private static async Task<bool> PeriodStartStatisticsIncludeAsync(NpgsqlConnection connection, string month, CancellationToken cancellationToken)
+	{
+		await using var command = new NpgsqlCommand(
+			"""
+			SELECT COALESCE(bool_or(most_common_vals::text LIKE '%' || @month || '%' OR histogram_bounds::text LIKE '%' || @month || '%'), false)
 			FROM pg_stats WHERE tablename = 'TimeSeriesDataAggregations' AND attname = 'PeriodStart';
 			""",
-			cancellationToken);
+			connection);
+		command.Parameters.AddWithValue("month", month);
+		return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+	}
 }

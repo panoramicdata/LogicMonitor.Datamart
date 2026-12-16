@@ -10,36 +10,22 @@ internal static class PlannerStatistics
 	// MS-30131 A monthly load is about 2.5% of a mature table, below autovacuum's 10% analyse threshold.
 	internal static readonly TimeSpan AnalyzeCommandTimeout = TimeSpan.FromMinutes(15);
 
-	// TimeSeriesDataAggregations first: it is the table whose stale statistics broke reports.
-	internal static readonly Type[] LowResolutionSyncEntityTypes =
-	[
-		typeof(TimeSeriesDataAggregationStoreItem),
-		typeof(ResourceDataSourceInstanceDataPointStoreItem),
-		typeof(ResourceDataSourceInstanceStoreItem),
-		typeof(ResourceDataSourceStoreItem),
-		typeof(ResourceStoreItem),
-	];
-
 	/// <summary>
-	/// Returns the ANALYZE statements for the low-resolution sync's tables, or none when the provider is not PostgreSQL.
+	/// One literal ANALYZE per table, TimeSeriesDataAggregations first: its stale statistics are the ones that broke reports.
 	/// </summary>
-	internal static IReadOnlyList<string> GetLowResolutionSyncAnalyzeStatements(Context context)
-	{
-		ArgumentNullException.ThrowIfNull(context);
-
-		if (!context.Database.IsNpgsql())
-		{
-			return [];
-		}
-
-		var sqlGenerationHelper = context.GetService<ISqlGenerationHelper>();
-		return [.. LowResolutionSyncEntityTypes.Select(type => BuildAnalyzeStatement(context.Model, sqlGenerationHelper, type))];
-	}
+	internal static readonly IReadOnlyList<AnalyzeStep> LowResolutionSyncSteps =
+	[
+		new(typeof(TimeSeriesDataAggregationStoreItem), "TimeSeriesDataAggregations", (database, token) => database.ExecuteSqlAsync($"ANALYZE \"TimeSeriesDataAggregations\";", token)),
+		new(typeof(ResourceDataSourceInstanceDataPointStoreItem), "DeviceDataSourceInstanceDataPoints", (database, token) => database.ExecuteSqlAsync($"ANALYZE \"DeviceDataSourceInstanceDataPoints\";", token)),
+		new(typeof(ResourceDataSourceInstanceStoreItem), "DeviceDataSourceInstances", (database, token) => database.ExecuteSqlAsync($"ANALYZE \"DeviceDataSourceInstances\";", token)),
+		new(typeof(ResourceDataSourceStoreItem), "DeviceDataSources", (database, token) => database.ExecuteSqlAsync($"ANALYZE \"DeviceDataSources\";", token)),
+		new(typeof(ResourceStoreItem), "Devices", (database, token) => database.ExecuteSqlAsync($"ANALYZE \"Devices\";", token)),
+	];
 
 	/// <summary>
 	/// Runs ANALYZE on the low-resolution sync's tables on PostgreSQL. A failure is logged as a warning and never thrown.
 	/// </summary>
-	/// <returns>The number of tables analysed.</returns>
+	/// <returns>The number of tables analysed; 0 when the provider is not PostgreSQL.</returns>
 	internal static async Task<int> RefreshLowResolutionSyncTablesAsync(
 		Context context,
 		ILogger logger,
@@ -48,8 +34,7 @@ internal static class PlannerStatistics
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(logger);
 
-		var statements = GetLowResolutionSyncAnalyzeStatements(context);
-		if (statements.Count == 0)
+		if (!context.Database.IsNpgsql())
 		{
 			return 0;
 		}
@@ -68,8 +53,7 @@ internal static class PlannerStatistics
 		try
 		{
 			return await RunAsync(
-				statements,
-				(sql, token) => context.Database.ExecuteSqlRawAsync(sql, token),
+				[.. LowResolutionSyncSteps.Select(step => (step.TableName, (Func<CancellationToken, Task>)(token => step.AnalyzeAsync(context.Database, token))))],
 				logger,
 				cancellationToken)
 				.ConfigureAwait(false);
@@ -81,31 +65,29 @@ internal static class PlannerStatistics
 	}
 
 	/// <summary>
-	/// Runs each statement in turn, logging a failure as a warning and carrying on with the next.
+	/// Runs each table's ANALYZE in turn, logging a failure as a warning and carrying on with the next.
 	/// </summary>
-	/// <returns>The number of statements that succeeded.</returns>
+	/// <returns>The number of tables whose ANALYZE succeeded.</returns>
 	internal static async Task<int> RunAsync(
-		IReadOnlyList<string> statements,
-		Func<string, CancellationToken, Task> executeAsync,
+		IReadOnlyList<(string TableName, Func<CancellationToken, Task> AnalyzeAsync)> steps,
 		ILogger logger,
 		CancellationToken cancellationToken)
 	{
-		ArgumentNullException.ThrowIfNull(statements);
-		ArgumentNullException.ThrowIfNull(executeAsync);
+		ArgumentNullException.ThrowIfNull(steps);
 		ArgumentNullException.ThrowIfNull(logger);
 
 		var succeeded = 0;
-		foreach (var statement in statements)
+		foreach (var (tableName, analyzeAsync) in steps)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			var stopwatch = Stopwatch.StartNew();
 			try
 			{
-				await executeAsync(statement, cancellationToken).ConfigureAwait(false);
+				await analyzeAsync(cancellationToken).ConfigureAwait(false);
 				succeeded++;
 				logger.LogInformation(
-					"Planner statistics: {Statement} completed in {DurationMs}ms.",
-					statement,
+					"Planner statistics: ANALYZE {TableName} completed in {DurationMs}ms.",
+					tableName,
 					stopwatch.ElapsedMilliseconds);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -116,9 +98,9 @@ internal static class PlannerStatistics
 			{
 				logger.LogWarning(
 					ex,
-					"Planner statistics refresh failed after {DurationMs}ms; the sync continues: {Statement}: {Message}",
+					"Planner statistics refresh failed after {DurationMs}ms; the sync continues: ANALYZE {TableName}: {Message}",
 					stopwatch.ElapsedMilliseconds,
-					statement,
+					tableName,
 					ex.Message);
 			}
 		}
@@ -126,12 +108,11 @@ internal static class PlannerStatistics
 		return succeeded;
 	}
 
-	private static string BuildAnalyzeStatement(IModel model, ISqlGenerationHelper sqlGenerationHelper, Type entityClrType)
-	{
-		var entityType = model.FindEntityType(entityClrType)
-			?? throw new InvalidOperationException($"Entity type {entityClrType.Name} is not in the model.");
-		var tableName = entityType.GetTableName()
-			?? throw new InvalidOperationException($"Entity type {entityClrType.Name} is not mapped to a table.");
-		return $"ANALYZE {sqlGenerationHelper.DelimitIdentifier(tableName, entityType.GetSchema())};";
-	}
+	/// <summary>
+	/// A table the low-resolution sync writes, and its ANALYZE.
+	/// </summary>
+	internal sealed record AnalyzeStep(
+		Type EntityClrType,
+		string TableName,
+		Func<DatabaseFacade, CancellationToken, Task<int>> AnalyzeAsync);
 }
