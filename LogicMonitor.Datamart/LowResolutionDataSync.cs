@@ -162,8 +162,7 @@ internal class LowResolutionDataSync(
 
 			overallCacheStats.Log(Logger);
 
-			// Log the next call
-			await UpdateDeviceSyncDuration(
+			await CompleteSyncAsync(
 				totalDurationMsByDeviceLogicMonitorId,
 				cancellationToken)
 				.ConfigureAwait(false);
@@ -171,6 +170,44 @@ internal class LowResolutionDataSync(
 		finally
 		{
 			_datamartClient.UseCache = oldCacheState;
+		}
+	}
+
+	private async Task CompleteSyncAsync(Dictionary<int, long> totalDurationMsByDeviceLogicMonitorId, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await UpdateDeviceSyncDuration(
+				totalDurationMsByDeviceLogicMonitorId,
+				cancellationToken)
+				.ConfigureAwait(false);
+		}
+		finally
+		{
+			// MS-30131 Runs even if the duration update fails, so the loaded months always reach the planner.
+			if (!cancellationToken.IsCancellationRequested)
+			{
+				await RefreshPlannerStatisticsAsync(cancellationToken).ConfigureAwait(false);
+			}
+		}
+	}
+
+	private async Task RefreshPlannerStatisticsAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var context = _datamartClient.GetContext();
+			var analysedCount = await PlannerStatistics
+				.RefreshLowResolutionSyncTablesAsync(context, Logger, cancellationToken)
+				.ConfigureAwait(false);
+			Logger.LogInformation(
+				"Planner statistics refreshed on {AnalysedCount} tables in {DatabaseName}.",
+				analysedCount,
+				_configuration.DatabaseName);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			Logger.LogWarning(ex, "Planner statistics refresh failed in {DatabaseName}; the sync continues: {Message}", _configuration.DatabaseName, ex.Message);
 		}
 	}
 
