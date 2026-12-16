@@ -1,3 +1,5 @@
+using Npgsql;
+
 namespace LogicMonitor.Datamart;
 
 /// <summary>
@@ -38,25 +40,44 @@ internal static class PlannerStatistics
 	/// Runs ANALYZE on the low-resolution sync's tables on PostgreSQL. A failure is logged as a warning and never thrown.
 	/// </summary>
 	/// <returns>The number of tables analysed.</returns>
-	internal static Task<int> RefreshLowResolutionSyncTablesAsync(
+	internal static async Task<int> RefreshLowResolutionSyncTablesAsync(
 		Context context,
 		ILogger logger,
 		CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(context);
+		ArgumentNullException.ThrowIfNull(logger);
 
 		var statements = GetLowResolutionSyncAnalyzeStatements(context);
 		if (statements.Count == 0)
 		{
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		context.Database.SetCommandTimeout(AnalyzeCommandTimeout);
-		return RunAsync(
-			statements,
-			(sql, token) => context.Database.ExecuteSqlRawAsync(sql, token),
-			logger,
-			cancellationToken);
+
+		// PostgreSQL skips a table it may not analyse with only a WARNING notice, not an error.
+		void OnNotice(object? sender, NpgsqlNoticeEventArgs e)
+			=> logger.LogWarning(
+				"Planner statistics refresh: PostgreSQL reported {Severity}: {Message}",
+				e.Notice.Severity,
+				e.Notice.MessageText);
+
+		var connection = (NpgsqlConnection)context.Database.GetDbConnection();
+		connection.Notice += OnNotice;
+		try
+		{
+			return await RunAsync(
+				statements,
+				(sql, token) => context.Database.ExecuteSqlRawAsync(sql, token),
+				logger,
+				cancellationToken)
+				.ConfigureAwait(false);
+		}
+		finally
+		{
+			connection.Notice -= OnNotice;
+		}
 	}
 
 	/// <summary>
@@ -83,7 +104,7 @@ internal static class PlannerStatistics
 				await executeAsync(statement, cancellationToken).ConfigureAwait(false);
 				succeeded++;
 				logger.LogInformation(
-					"Planner statistics refreshed: {Statement} took {DurationMs}ms.",
+					"Planner statistics: {Statement} completed in {DurationMs}ms.",
 					statement,
 					stopwatch.ElapsedMilliseconds);
 			}

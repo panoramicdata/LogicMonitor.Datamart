@@ -1,4 +1,4 @@
-using LogicMonitor.Api.Data;
+﻿using LogicMonitor.Api.Data;
 using LogicMonitor.Api.ScheduledDownTimes;
 using LogicMonitor.Api.Time;
 using LogicMonitor.Datamart.Interfaces;
@@ -193,7 +193,7 @@ internal class LowResolutionDataSync(
 				.RefreshLowResolutionSyncTablesAsync(context, Logger, cancellationToken)
 				.ConfigureAwait(false);
 			Logger.LogInformation(
-				"Planner statistics refreshed on {AnalysedCount} tables in {DatabaseName}.",
+				"Planner statistics: ANALYZE completed on {AnalysedCount} tables in {DatabaseName}.",
 				analysedCount,
 				_configuration.DatabaseName);
 		}
