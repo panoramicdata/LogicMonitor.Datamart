@@ -1,5 +1,6 @@
 using LogicMonitor.Api;
 using LogicMonitor.Datamart.Services;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -65,7 +66,7 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		var syncStart = await DatabaseNowAsync(connection, cancellationToken);
 		await new LowResolutionDataSync(client, configuration, logger, null, new TimeProviderService()).ExecuteAsync(cancellationToken);
 		NpgsqlConnection.ClearAllPools();
-		logger.Entries.Select(e => e.Message).Should().Contain(m => m.StartsWith("Planner statistics refreshed on 5 tables", StringComparison.Ordinal));
+		logger.Entries.Select(e => e.Message).Should().Contain(m => m.StartsWith("Planner statistics: ANALYZE completed on 5 tables", StringComparison.Ordinal));
 
 		foreach (var table in SyncTables)
 		{
@@ -101,6 +102,52 @@ public sealed class PlannerStatisticsPostgresTests : IAsyncLifetime
 		(await LastAnalyzeAsync(connection, "TimeSeriesDataAggregations", syncStart, cancellationToken)).Should().BeAfter(syncStart);
 		(await EstimatedRowsAsync(connection, cancellationToken))
 			.Should().Be(0, "the ANALYZE ran after the reset's TRUNCATE, so it saw the reloaded (here empty) table");
+	}
+
+	/// <summary>
+	/// The ANALYZE runs with the 15 minute timeout on the sync's own PostgreSQL context, not Npgsql's 30 second default.
+	/// </summary>
+	[Fact]
+	public async Task Refresh_UsesTheLongCommandTimeout_OnTheSyncContext()
+	{
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var logger = new RecordingLogger();
+		using var client = await CreateMigratedClientAsync(CreateConfiguration(aggregationReset: false), logger, cancellationToken);
+		using var context = client.GetContext();
+
+		var analysed = await PlannerStatistics.RefreshLowResolutionSyncTablesAsync(context, logger, cancellationToken);
+
+		analysed.Should().Be(5);
+		context.Database.GetCommandTimeout().Should().Be((int)PlannerStatistics.AnalyzeCommandTimeout.TotalSeconds);
+	}
+
+	/// <summary>
+	/// A role that may not analyse the tables gets PostgreSQL's skip notice logged as a warning, and the sync is not failed (MUST 4).
+	/// </summary>
+	[Fact]
+	public async Task Refresh_WithoutPrivilege_LogsPostgresSkipAsWarning()
+	{
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var ownerConfiguration = CreateConfiguration(aggregationReset: false);
+		using (await CreateMigratedClientAsync(ownerConfiguration, new RecordingLogger(), cancellationToken))
+		{
+			await using var connection = await OpenAsync(cancellationToken);
+			await ExecuteAsync(connection, "CREATE ROLE reporting LOGIN PASSWORD 'reporting'; GRANT USAGE ON SCHEMA public TO reporting;", cancellationToken);
+		}
+
+		var readerConfiguration = CreateConfiguration(aggregationReset: false);
+		readerConfiguration.DatabaseUsername = "reporting";
+		readerConfiguration.DatabasePassword = "reporting";
+		var logger = new RecordingLogger();
+		using var client = new DatamartClient(readerConfiguration, logger);
+		using var context = client.GetContext();
+
+		await PlannerStatistics.RefreshLowResolutionSyncTablesAsync(context, logger, cancellationToken);
+
+		logger.Entries
+			.Where(e => e.Level == LogLevel.Warning)
+			.Select(e => e.Message)
+			.Should().Contain(m => m.Contains("TimeSeriesDataAggregations", StringComparison.Ordinal) && m.Contains("skipping", StringComparison.Ordinal));
 	}
 
 	private Configuration CreateConfiguration(bool aggregationReset)
