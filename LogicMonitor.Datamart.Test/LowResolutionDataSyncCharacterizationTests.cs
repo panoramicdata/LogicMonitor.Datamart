@@ -230,6 +230,47 @@ public class LowResolutionDataSyncCharacterizationTests
 	}
 
 	/// <summary>
+	/// MS-21396 With ExcludeSdtPeriods off, SDT is not retrieved and all four SDT counts are null, not 0.
+	/// </summary>
+	[Fact]
+	public async Task GetTimeSeriesDataAggregationStoreItem_ExcludeSdtPeriodsFalse_AllSdtCountsNull()
+	{
+		var item = await AggregateAsync(
+			Graph(("CPU", [10, 20, null, 40, 50, 60])),
+			createdOnSeconds: 0,
+			alertExpression: "> 30 50 70");
+
+		item.NormalCount.Should().Be(2);
+		item.NormalOrSdtCount.Should().BeNull();
+		item.WarningSdtCount.Should().BeNull();
+		item.ErrorSdtCount.Should().BeNull();
+		item.CriticalSdtCount.Should().BeNull();
+	}
+
+	/// <summary>
+	/// MS-21396 When SDT retrieval fails, all four SDT counts are null, not 0, and the main columns are still filled.
+	/// </summary>
+	[Fact]
+	public async Task GetTimeSeriesDataAggregationStoreItem_SdtRetrievalFails_AllSdtCountsNullMainColumnsKept()
+	{
+		var item = await AggregateAsync(
+			Graph(("CPU", [10, 20, null, 40, 50, 60])),
+			createdOnSeconds: 0,
+			alertExpression: "> 30 50 70",
+			excludeSdtPeriods: true);
+
+		item.DataCount.Should().Be(5);
+		item.NormalCount.Should().Be(2);
+		item.WarningCount.Should().Be(2);
+		item.ErrorCount.Should().Be(1);
+		item.NormalOrSdtCount.Should().BeNull();
+		item.WarningSdtCount.Should().BeNull();
+		item.ErrorSdtCount.Should().BeNull();
+		item.CriticalSdtCount.Should().BeNull();
+		item.DataCountExcludingSdt.Should().BeNull();
+	}
+
+	/// <summary>
 	/// Points before the device was created in LogicMonitor are dropped.
 	/// </summary>
 	[Fact]
@@ -373,7 +414,8 @@ public class LowResolutionDataSyncCharacterizationTests
 		long createdOnSeconds,
 		string alertExpression,
 		string calculation = "",
-		string availability = "")
+		string availability = "",
+		bool excludeSdtPeriods = false)
 	{
 		var dataSource = (DataSourceStoreItem)RuntimeHelpers.GetUninitializedObject(typeof(DataSourceStoreItem));
 		dataSource.Name = "WinCPU";
@@ -402,7 +444,8 @@ public class LowResolutionDataSyncCharacterizationTests
 				DataPoint = dataPoint,
 				StartDateTimeUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
 				EndDateTimeUtc = new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero),
-				ExcludeSdtPeriods = false,
+				// A null client makes SDT retrieval throw, which is the failure path
+				ExcludeSdtPeriods = excludeSdtPeriods,
 				SdtCache = [],
 				Logger = _logger,
 			},
